@@ -20,9 +20,7 @@ with DAG(
     tags=["team2", "snowflake", "stock", "dwh"],
 ) as dag:
 
-    # ---------------------------------------------------
-    # MERGE DIM_SYMBOL_2
-    # ---------------------------------------------------
+
     merge_dim_symbol = SnowflakeOperator(
         task_id="merge_dim_symbol",
         snowflake_conn_id=SNOWFLAKE_CONN_ID,
@@ -43,9 +41,7 @@ with DAG(
         """
     )
 
-    # ---------------------------------------------------
-    # MERGE DIM_COMPANY_2
-    # ---------------------------------------------------
+
     merge_dim_company = SnowflakeOperator(
         task_id="merge_dim_company",
         snowflake_conn_id=SNOWFLAKE_CONN_ID,
@@ -76,9 +72,6 @@ with DAG(
         """
     )
 
-    # ---------------------------------------------------
-    # MERGE DIM_DATE_2
-    # ---------------------------------------------------
     merge_dim_date = SnowflakeOperator(
         task_id="merge_dim_date",
         snowflake_conn_id=SNOWFLAKE_CONN_ID,
@@ -111,9 +104,6 @@ with DAG(
         """
     )
 
-    # ---------------------------------------------------
-    # MERGE FACT_STOCK_DAILY_2 (DEDUPED)
-    # ---------------------------------------------------
     merge_fact_stock = SnowflakeOperator(
         task_id="merge_fact_stock_daily",
         snowflake_conn_id=SNOWFLAKE_CONN_ID,
