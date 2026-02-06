@@ -3,7 +3,7 @@ from airflow import DAG
 from airflow.providers.snowflake.operators.snowflake import SnowflakeOperator
 from datetime import datetime, timedelta
 
-SNOWFLAKE_CONN_ID = "jan_airflow_snowflake"
+SNOWFLAKE_CONN_ID = "team2_airflow_snowflake"
 
 default_args = {
     "owner": "team2",
@@ -15,13 +15,13 @@ default_args = {
 with DAG(
     dag_id="team2_project1_stock_dwh_v3",
     default_args=default_args,
-    start_date=datetime(2024, 1, 1),
+    start_date=datetime(2026, 2, 1),
     schedule_interval="@daily",
     catchup=False,
     tags=["team2", "snowflake", "stock", "dwh"],
 ) as dag:
 
-    # --- 1. SETUP: CREATE TABLES ---
+
     create_tables = SnowflakeOperator(
         task_id="create_tables_if_not_exists",
         snowflake_conn_id=SNOWFLAKE_CONN_ID,
@@ -46,7 +46,7 @@ with DAG(
         """
     )
 
-    # --- 2. DIMENSION MERGES (Logic as provided in original) ---
+
     merge_dim_symbol = SnowflakeOperator(
         task_id="merge_dim_symbol",
         snowflake_conn_id=SNOWFLAKE_CONN_ID,
@@ -129,7 +129,6 @@ with DAG(
         """
     )
 
-    # --- 3. FACT MERGE ---
     merge_fact_stock = SnowflakeOperator(
         task_id="merge_fact_stock_daily",
         snowflake_conn_id=SNOWFLAKE_CONN_ID,
@@ -203,13 +202,13 @@ with DAG(
         snowflake_conn_id=SNOWFLAKE_CONN_ID,
         sql="""
         BEGIN
-            -- Check 1: Ensure Fact Table is not empty
+
             LET row_count := (SELECT COUNT(*) FROM AIRFLOW0105.DEV.FACT_STOCK_DAILY_2);
             IF (row_count = 0) THEN
                 RETURN 'FAIL: Fact table is empty';
             END IF;
 
-            -- Check 2: Ensure no NULL keys in the Fact table (Referential Integrity)
+
             LET null_keys := (SELECT COUNT(*) FROM AIRFLOW0105.DEV.FACT_STOCK_DAILY_2 
                               WHERE SYMBOL IS NULL OR DATEKEY IS NULL);
             IF (null_keys > 0) THEN
@@ -222,5 +221,5 @@ with DAG(
         """
     )
 
-    # --- DEPENDENCY FLOW ---
+    # DAG
     create_tables >> [merge_dim_symbol, merge_dim_company, merge_dim_date] >> merge_fact_stock >> quality_check_fact
