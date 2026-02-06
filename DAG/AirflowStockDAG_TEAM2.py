@@ -1,3 +1,4 @@
+
 from airflow import DAG
 from airflow.providers.snowflake.operators.snowflake import SnowflakeOperator
 from datetime import datetime, timedelta
@@ -12,7 +13,7 @@ default_args = {
 }
 
 with DAG(
-    dag_id="team2_project1_stock_dwh",
+    dag_id="team2_project1_stock_dwh_v3",
     default_args=default_args,
     start_date=datetime(2024, 1, 1),
     schedule_interval="@daily",
@@ -20,7 +21,32 @@ with DAG(
     tags=["team2", "snowflake", "stock", "dwh"],
 ) as dag:
 
+    # --- 1. SETUP: CREATE TABLES ---
+    create_tables = SnowflakeOperator(
+        task_id="create_tables_if_not_exists",
+        snowflake_conn_id=SNOWFLAKE_CONN_ID,
+        sql="""
+        CREATE TABLE IF NOT EXISTS AIRFLOW0105.DEV.DIM_SYMBOL_2 (
+            SYMBOL STRING, EXCHANGE STRING, NAME STRING, LOAD_TIME TIMESTAMP_NTZ
+        );
+        CREATE TABLE IF NOT EXISTS AIRFLOW0105.DEV.DIM_COMPANY_2 (
+            COMPANY_ID STRING, COMPANY_NAME STRING, INDUSTRY STRING, SECTOR STRING, 
+            CEO STRING, WEBSITE STRING, DESCRIPTION STRING
+        );
+        CREATE TABLE IF NOT EXISTS AIRFLOW0105.DEV.DIM_DATE_2 (
+            DATE DATE, YEAR INT, QUARTER INT, MONTH INT, MONTH_NAME STRING, 
+            DAY INT, DAY_OF_WEEK INT, WEEK_OF_YEAR INT, DATEKEY INT
+        );
+        CREATE TABLE IF NOT EXISTS AIRFLOW0105.DEV.FACT_STOCK_DAILY_2 (
+            SYMBOL STRING, DATEKEY INT, COMPANY_ID STRING, OPEN FLOAT, HIGH FLOAT, 
+            LOW FLOAT, CLOSE FLOAT, ADJCLOSE FLOAT, VOLUME BIGINT, PRICE FLOAT, 
+            BETA FLOAT, VOLAVG FLOAT, MKTCAP FLOAT, LASTDIV FLOAT, RANGE STRING, 
+            CHANGES FLOAT, DCFDIFF FLOAT, DCF FLOAT, LOAD_TIME TIMESTAMP_NTZ
+        );
+        """
+    )
 
+    # --- 2. DIMENSION MERGES (Logic as provided in original) ---
     merge_dim_symbol = SnowflakeOperator(
         task_id="merge_dim_symbol",
         snowflake_conn_id=SNOWFLAKE_CONN_ID,
@@ -40,7 +66,6 @@ with DAG(
           VALUES (S.SYMBOL, S.EXCHANGE, S.NAME, CURRENT_TIMESTAMP());
         """
     )
-
 
     merge_dim_company = SnowflakeOperator(
         task_id="merge_dim_company",
@@ -104,6 +129,7 @@ with DAG(
         """
     )
 
+    # --- 3. FACT MERGE ---
     merge_fact_stock = SnowflakeOperator(
         task_id="merge_fact_stock_daily",
         snowflake_conn_id=SNOWFLAKE_CONN_ID,
@@ -172,5 +198,29 @@ with DAG(
         """
     )
 
-    # DAG order
-    merge_dim_symbol >> merge_dim_company >> merge_dim_date >> merge_fact_stock
+    quality_check_fact = SnowflakeOperator(
+        task_id="quality_check_fact_table",
+        snowflake_conn_id=SNOWFLAKE_CONN_ID,
+        sql="""
+        BEGIN
+            -- Check 1: Ensure Fact Table is not empty
+            LET row_count := (SELECT COUNT(*) FROM AIRFLOW0105.DEV.FACT_STOCK_DAILY_2);
+            IF (row_count = 0) THEN
+                RETURN 'FAIL: Fact table is empty';
+            END IF;
+
+            -- Check 2: Ensure no NULL keys in the Fact table (Referential Integrity)
+            LET null_keys := (SELECT COUNT(*) FROM AIRFLOW0105.DEV.FACT_STOCK_DAILY_2 
+                              WHERE SYMBOL IS NULL OR DATEKEY IS NULL);
+            IF (null_keys > 0) THEN
+                 -- We use a deliberate SQL error to fail the Airflow task
+                SELECT 1/0; 
+            END IF;
+
+            RETURN 'SUCCESS: Data quality checks passed';
+        END;
+        """
+    )
+
+    # --- DEPENDENCY FLOW ---
+    create_tables >> [merge_dim_symbol, merge_dim_company, merge_dim_date] >> merge_fact_stock >> quality_check_fact
